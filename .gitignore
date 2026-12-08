@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+dataset/
+crops/
+logs/
+face_ref.npz
+face_cache.npz
+identity.npz
+*.zip
+*.7z
+.DS_Store

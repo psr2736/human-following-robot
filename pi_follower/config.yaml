@@ -1,0 +1,135 @@
+# Human-following robot, person-detector (YOLOv8n) version - tunable values.
+# The ESP32 values under "esp32" are pushed to the board at start-up,
+# so tuning never needs a re-flash.
+# Camera mode, field of view, camera height and tilt, your height and the model
+# files are in person_ml/config.py: the dataset tools use the same file.
+
+serial:
+  port: auto            # or /dev/ttyUSB0, /dev/ttyACM0
+  baud: 115200
+
+robot:
+  wheel_diameter_m: 0.065   # measure your wheel; corrected by drive_test.py straight
+  encoder_slots: 20         # slots on the encoder disc
+  wheelbase_m: 0.14         # wheel centre to wheel centre; corrected by drive_test.py spin
+
+camera:                     # size, fps, field of view, focus: person_ml/config.py
+  lock_after_s: 2.0
+  lock_awb: false           # true freezes white balance after lock_after_s (the dataset was not)
+  lock_exposure: false
+
+ml:                         # person detector + "is it me?" (person_ml/)
+  backend: onnx             # onnx, or ncnn after person_ml/export_models.py --ncnn (often faster)
+  threads: 3                # ONNX Runtime threads; leaves one core for the rest
+  body_model: online        # online: your face picks you, then your body is learnt live from the robot's
+                            #   own camera (you vs everybody else in view). trained: person_ml's identity.npz
+                            #   (trained on phone photos: scores everybody high on the robot's camera). off: none
+  online:                   # body_model: online
+    min_pictures: 4         # pictures of you before the body score is used
+    base: 0.78              # similarity a stranger must beat to count as you
+    gain: 15.0
+    keep_min: 0.5           # under this score a person cannot take over the track (yellow box)
+    keep_gap_s: 0.35        # ... except to continue an unbroken track (you turning round)
+    alone_s: 1.0            # ... and if they look like someone else, only with nobody near you for this long
+    alone_deg: 15.0         # "near you" = within this many degrees of your direction
+    margin: 0.03            # closer than this to someone else seen this run than to you: never followed
+  face_people: 4            # people per frame whose face is checked (biggest first)
+  face_det_score: 0.6 
+  face_min_thr: 0.40        # face match threshold, used as is (the trained one was 0.41)
+      # YuNet face detector score (0.7 misses faces seen from 20 cm off the floor)
+  use_identity: true        # body_model: trained only
+  p_accept: 0.80            # body_model: trained only - pick at this score
+  p_track: 0.25             # body_model: trained only - keep following at this score
+  face_check: require       # off | show | require: lock on only after your face is recognised
+                            # (needs person_ml/train_face.py; until then it is off by itself)
+
+distance:                   # distance comes from person_ml's camera geometry (head row, camera height and tilt)
+  sigma_u_px: 6.0           # box-centre jitter (px) -> bearing noise
+
+ultrasonic:                 # the ESP32's front ultrasonic as a second distance sensor in the filter
+  fuse: true
+  beam_deg: 12.0            # used only while the filter puts you within this of straight ahead
+  offset_m: 0.10            # it measures to your front; the camera's distance is to your middle
+  sigma_m: 0.05             # its error (m); the camera's is about 6 % of the distance
+  min_m: 0.25
+  max_m: 3.0                # beyond this the echo from a person is unreliable
+  latency_s: 0.03           # age of the median-of-3 reading when it arrives
+
+tracker:
+  sigma_lat: 2.0   # sideways acceleration noise (m/s^2); 1.0 let sudden sideways starts lock the gate out
+  sigma_a: 1.0              # range acceleration noise (m/s^2)
+  gate_2d: 9.21             # chi-square 2 DOF 99%
+  gate_1d: 6.63             # chi-square 1 DOF 99% (bearing only)
+  odom_sigma_s: 0.003       # odometry error per update while moving (m)
+  odom_sigma_psi: 0.03      # heading error per update while moving (rad); 20-slot discs are coarse
+
+control:
+  rate_hz: 20
+  d_star: 1.4               # set distance (m): at 1.4 m the camera sees hips to head
+  k_theta: 2.0              # 1/s (was 1.5): turns harder towards you
+  k_d: 0.8                  # 1/s
+  v_max: 0.35               # keep below 80% of the measured top speed
+  w_max: 2.0                # rad/s (was 1.5)
+  theta_max_deg: null       # null = half the horizontal field of view
+  deadband_m: 0.1
+  a_max: 0.5                # m/s^2
+  alpha_max: 2.0            # rad/s^2
+  search_w: 1.0             # rad/s (was 0.6): turns faster while searching
+
+behaviour:
+  acquire_n: 5              # central target in 5 of the last 6 frames
+  central_deg: 8.0          # "central" = within +-8 deg of straight ahead
+  acquire_anywhere: true    # identity model trained: lock on to you anywhere in view (no centre band)
+  coast_after_s: 0.5
+  search_after_s: 1.5
+  lost_after_s: 5.0
+  auto_confirm: false       # true = start following without pressing g
+  strict_area_px: 4500      # no identity model: a person box this big (about 4 m) re-acquires in SEARCH
+  strict_p_me: 0.90         # re-finding the person in SEARCH/LOST: body score needed, 3 of 4 frames (null = 0.80)
+  lost_recovery: follow     # LOST and recognised again: follow | acquire (wait for g) | off (wait for r)
+  face_frames: 3            # face check: matching frames (within 2 s) that confirm you
+  face_valid_s: 10.0        # ... and how long that lasts before g must be pressed
+  acquire_by: face_or_centre          # face: only your recognised face starts ACQUIRE; face_or_centre: also
+                            #   whoever stands in the centre band (5 of 6 frames)
+  fallback_face_min: 0.35   # centre-band fallback: the centred person's face must have scored this
+  fallback_window_s: 3.0    # ... at least once in this many seconds (strangers score ~0.2)
+  fallback_p_min: 0.5       # ... or their learnt body score this much
+  acquire_timeout_s: 3.0    # ACQUIRE waits this long for you to reappear (standing up after the face check)
+  acquire_reassoc_deg: 10.0 # ACQUIRE: the one person in this direction is still you, even if the box jumped
+
+safety:
+  battery_warn_v: 10.2      # Pi prints a warning
+  battery_stop_v: 9.6       # Pi stops following (ESP32 also stops at BLOW)
+  shutdown_on_low_battery: true
+  shutdown_below_v: 9.3     # 3.1 V per cell for 10 s -> the Pi powers itself off
+
+esp32:                      # pushed to the ESP32 at start-up ($S,NAME,value)
+  KP: 150
+  KI: 400
+  FFO: 70                   # duty where the wheels start to turn (was 60)
+  FFG: 220                  # duty per m/s (was 180): more PWM at every speed
+  MAXD: 200                 # duty cap 0-255 (was 170)
+  LTRIM: 1.00              # left wheel PWM multiplier
+  RTRIM: 1.10              # right wheel PWM multiplier: 10% more than the left
+  SWAPLR: 0                # 1 = left/right motors swapped on the L298N (turns go the wrong way)
+  TMIN: 130                 # minimum duty per wheel while spinning on the spot (0 = off)
+  VMAX: 0.6
+  AMAX: 0.5
+  ALPHA: 2.0
+  OBST: 0.35                # front ultrasonic stop distance
+  OBSTS: 0.25               # left/right ultrasonic stop distance
+  REARSTOP: 1               # 1 = a rear IR stops the robot (OBSTACLE STOP), 0 = it only stops wheels turning backwards
+  USSIM: 0                  # 0 = ultrasonics fire one at a time (no crosstalk), 1 = all three together
+  RESUME: 0.5
+  TOUT: 0.3
+  BDIV: 5.0
+  BLOW: 9.6
+  SAFE: 1
+  WB: 1.0
+  DBMAX: 1.5
+  DBSTAR: 0.5
+  KB: 1.0
+  BVMAX: 0.3
+
+logging:
+  dir: logs

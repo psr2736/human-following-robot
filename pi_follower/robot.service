@@ -1,0 +1,13 @@
+[Unit]
+Description=Human-following robot
+After=network-online.target
+
+[Service]
+User=arnav
+WorkingDirectory=/home/arnav/Desktop/Main/human_following_robot_final/pi_follower
+ExecStart=/usr/bin/python3 robot_follower.py --no-preview --web 8080 --no-keys
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
